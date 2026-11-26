@@ -1,39 +1,83 @@
 ///|
 fn usage() -> Unit {
-  println("Usage: slip-inspector <capture-file | - | --demo>")
+  println("Usage: slip-inspector [--jsonl] <capture-file | - | --demo>")
 }
 
 ///|
-fn inspect(input : String) -> Unit raise @slip.ConfigError {
-  let decoder = @slip.Decoder::new()
+fn json_line(record : Json) -> Unit {
+  println(record.stringify())
+}
+
+///|
+fn inspect(input : String, jsonl : Bool) -> Unit raise @slip.ConfigError {
+  let limit = 1006
+  let decoder = @slip.Decoder::new(max_frame_size=limit)
   let mut frames = 0L
   let mut errors = 0L
   fn report(event : @slip.DecodeEvent) -> Unit {
     match event {
       Frame(at, payload) => {
         frames = frames + 1L
-        println(
-          "frame offset=\{at} length=\{payload.length()} hex=\{hex(payload)}",
-        )
+        let data = hex(payload)
+        if jsonl {
+          json_line({
+            "type": "frame",
+            "offset": Json::string(at.to_string()),
+            "length": Json::number(payload.length().to_double()),
+            "hex": Json::string(data),
+          })
+        } else {
+          println("frame offset=\{at} length=\{payload.length()} hex=\{data}")
+        }
       }
       InvalidEscape(at, byte) => {
         errors = errors + 1L
-        println(
-          "error offset=\{at} invalid escape byte=0x\{hex(Bytes::from_array([byte]))}",
-        )
+        let data = hex(Bytes::from_array([byte]))
+        if jsonl {
+          json_line({
+            "type": "error",
+            "offset": Json::string(at.to_string()),
+            "code": "invalid_escape",
+            "byte_hex": Json::string(data),
+          })
+        } else {
+          println("error offset=\{at} invalid escape byte=0x\{data}")
+        }
       }
       TooLong(at) => {
         errors = errors + 1L
-        println("error offset=\{at} frame exceeds 1006 decoded bytes")
+        if jsonl {
+          json_line({
+            "type": "error",
+            "offset": Json::string(at.to_string()),
+            "code": "too_long",
+            "limit": Json::number(limit.to_double()),
+          })
+        } else {
+          println("error offset=\{at} frame exceeds \{limit} decoded bytes")
+        }
       }
       Unterminated(at, pending_escape) => {
         errors = errors + 1L
-        let reason = if pending_escape {
-          "incomplete escape at EOF"
+        if jsonl {
+          let code = if pending_escape {
+            "incomplete_escape"
+          } else {
+            "missing_delimiter"
+          }
+          json_line({
+            "type": "error",
+            "offset": Json::string(at.to_string()),
+            "code": Json::string(code),
+          })
         } else {
-          "missing delimiter at EOF"
+          let reason = if pending_escape {
+            "incomplete escape at EOF"
+          } else {
+            "missing delimiter at EOF"
+          }
+          println("error offset=\{at} \{reason}")
         }
-        println("error offset=\{at} \{reason}")
       }
     }
   }
@@ -56,7 +100,15 @@ fn inspect(input : String) -> Unit raise @slip.ConfigError {
   if decoder.finish() is Some(event) {
     report(event)
   }
-  println("frames=\{frames} errors=\{errors}")
+  if jsonl {
+    json_line({
+      "type": "summary",
+      "frames": Json::string(frames.to_string()),
+      "errors": Json::string(errors.to_string()),
+    })
+  } else {
+    println("frames=\{frames} errors=\{errors}")
+  }
   if errors > 0L {
     set_status(2)
   }
@@ -64,17 +116,18 @@ fn inspect(input : String) -> Unit raise @slip.ConfigError {
 
 ///|
 fn main {
-  if argument_count() != 1 {
+  let count = argument_count()
+  if count == 1 && argument(0) == "--help" {
+    usage()
+    return
+  }
+  let jsonl = count == 2 && argument(0) == "--jsonl"
+  if !jsonl && (count != 1 || argument(0) == "--jsonl") {
     usage()
     set_status(64)
     return
   }
-  let input = first_argument()
-  if input == "--help" {
-    usage()
-    return
-  }
-  inspect(input) catch {
+  inspect(argument(if jsonl { 1 } else { 0 }), jsonl) catch {
     _ => {
       stderr("Cannot initialize SLIP decoder")
       set_status(1)

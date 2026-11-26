@@ -2,7 +2,7 @@
 extern "js" fn argument_count() -> Int32 = "() => process.argv.length - 2"
 
 ///|
-extern "js" fn first_argument() -> String = "() => process.argv[2]"
+extern "js" fn argument(index : Int32) -> String = "index => process.argv[index + 2]"
 
 ///|
 extern "js" fn hex(bytes : Bytes) -> String = "bytes => Buffer.from(bytes).toString('hex')"

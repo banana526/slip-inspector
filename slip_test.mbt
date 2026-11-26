@@ -94,3 +94,45 @@ test "configuration rejects a zero limit" {
     fail("expected invalid limit")
   }
 }
+
+///|
+test "diagnostics and recovery are invariant across all partitions of a mixed capture" {
+  let wire = b"\xdbx\xc0a\xdb\xdd\xc0b\xdb"
+  // Each bit selects a cut between two adjacent wire bytes.
+  for mask = 0; mask < 1 << (wire.length() - 1); mask = mask + 1 {
+    let decoder = @slip.Decoder::new()
+    let events : Array[@slip.DecodeEvent] = []
+    let mut start = 0
+    for end = 1; end <= wire.length(); end = end + 1 {
+      if end == wire.length() || (mask & (1 << (end - 1))) != 0 {
+        for event in decoder.feed(wire[start:end].to_owned()) {
+          events.push(event)
+        }
+        start = end
+      }
+    }
+    guard events is [InvalidEscape(1L, bad), Frame(3L, payload)] else {
+      fail("partition \{mask}: wrong diagnostics or recovered frame")
+    }
+    assert_true(bad == b'x' && payload == b"a\xdb")
+    guard decoder.finish() is Some(Unterminated(7L, true)) else {
+      fail("partition \{mask}: lost pending escape")
+    }
+  }
+}
+
+///|
+test "discarding across chunks produces one diagnostic and finish resets offsets" {
+  let decoder = @slip.Decoder::new(max_frame_size=1)
+  guard decoder.feed(b"ab") is [TooLong(1L)] else {
+    fail("missing limit error")
+  }
+  for _ in 0..<128 {
+    assert_true(decoder.feed(b"\xdb\xddnoise").is_empty())
+  }
+  guard decoder.finish() is None else { fail("bad frame reported twice") }
+  guard decoder.feed(b"\xdb\xdc\xc0") is [Frame(0L, payload)] else {
+    fail("offset or decoder state leaked into next capture")
+  }
+  assert_true(payload == b"\xc0")
+}

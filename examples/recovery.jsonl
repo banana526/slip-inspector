@@ -1,0 +1,5 @@
+{"type":"frame","offset":"1","length":2,"hex":"41c0"}
+{"type":"error","offset":"6","code":"invalid_escape","byte_hex":"78"}
+{"type":"frame","offset":"9","length":2,"hex":"00db"}
+{"type":"error","offset":"13","code":"incomplete_escape"}
+{"type":"summary","frames":"2","errors":"2"}

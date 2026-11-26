@@ -25,3 +25,14 @@ jobs:
           moon build
           moon test
           moon test --target wasm-gc
+      - name: Check release CLI against golden captures
+        run: |
+          moon build --release
+          node tests/cli.cjs _build/js/release/build/cmd/inspect/inspect.js
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check interoperability with SlipLib
+        run: |
+          python -m pip install --no-deps --only-binary=:all: sliplib==0.7.1
+          python tests/interop.py _build/js/release/build/cmd/inspect/inspect.js
