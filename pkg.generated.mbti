@@ -1,0 +1,34 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "slip-inspector/slip"
+
+// Values
+pub fn encode(Bytes) -> Bytes
+
+// Errors
+pub(all) suberror ConfigError {
+  NonPositiveLimit(Int32)
+}
+
+// Types and methods
+pub(all) enum DecodeEvent {
+  Frame(Int64, Bytes)
+  InvalidEscape(Int64, Byte)
+  TooLong(Int64)
+  Unterminated(Int64, Bool)
+}
+
+pub struct Decoder {
+  limit : Int32
+  payload : Array[Byte]
+  mut offset : Int64
+  mut frame_start : Int64
+  mut escaping : Bool
+  mut discarding : Bool
+}
+pub fn Decoder::feed(Self, Bytes) -> Array[DecodeEvent]
+pub fn Decoder::finish(Self) -> DecodeEvent?
+pub fn Decoder::new(max_frame_size? : Int32) -> Self raise ConfigError
+
+// Type aliases
+
+// Traits
