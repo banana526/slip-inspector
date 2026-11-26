@@ -1,0 +1,36 @@
+///|
+extern "js" fn argument_count() -> Int32 = "() => process.argv.length - 2"
+
+///|
+extern "js" fn first_argument() -> String = "() => process.argv[2]"
+
+///|
+extern "js" fn hex(bytes : Bytes) -> String = "bytes => Buffer.from(bytes).toString('hex')"
+
+///|
+extern "js" fn stderr(text : String) -> Unit = "text => console.error(text)"
+
+///|
+extern "js" fn set_status(status : Int32) -> Unit = "status => { process.exitCode = status }"
+
+///|
+extern "js" fn read_capture(path : String, consume : (Bytes) -> Unit) -> String =
+  #|(path, consume) => {
+  #|  const fs = require('node:fs');
+  #|  try {
+  #|    const useStdin = path === '-';
+  #|    const fd = useStdin ? 0 : fs.openSync(path, 'r');
+  #|    try {
+  #|      const buffer = new Uint8Array(4096);
+  #|      let size;
+  #|      while ((size = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
+  #|        consume(buffer.subarray(0, size));
+  #|      }
+  #|    } finally {
+  #|      if (!useStdin) fs.closeSync(fd);
+  #|    }
+  #|    return '';
+  #|  } catch (error) {
+  #|    return error.message || String(error);
+  #|  }
+  #|}

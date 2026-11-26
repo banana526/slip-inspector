@@ -1,0 +1,7 @@
+import {
+  "slip-inspector/slip",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "js"
