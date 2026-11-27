@@ -55,11 +55,14 @@ pub fn Decoder::new(
 
 ///|
 /// Encode one nonempty payload. An empty payload has no wire representation.
-pub fn encode(payload : Bytes) -> Bytes {
+pub fn encode(payload : Bytes, leading_end~ : Bool = true) -> Bytes {
   if payload.length() == 0 {
     return b""
   }
-  let framed = [end_byte]
+  let framed : Array[Byte] = []
+  if leading_end {
+    framed.push(end_byte)
+  }
   for byte in payload {
     if byte == end_byte {
       framed.push(escape_byte)

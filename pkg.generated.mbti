@@ -2,7 +2,7 @@
 package "slip-inspector/slip"
 
 // Values
-pub fn encode(Bytes) -> Bytes
+pub fn encode(Bytes, leading_end? : Bool) -> Bytes
 
 // Errors
 pub(all) suberror ConfigError {

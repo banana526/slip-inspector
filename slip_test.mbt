@@ -149,3 +149,16 @@ test "synchronize on a delimiter when capture starts halfway through a frame" {
   assert_true(d.feed(b"partial").is_empty())
   guard d.finish() is None else { fail("sync policy lost on reuse") }
 }
+
+///|
+test "trailing-only framing interoperates in a sequence without empty separators" {
+  let first = @slip.encode(b"\xc0\xdb", leading_end=false)
+  assert_true(first == b"\xdb\xdc\xdb\xdd\xc0")
+  let d = @slip.Decoder::new()
+  guard d.feed(first) is [Frame(0L, a)] else { fail("lost first packet") }
+  guard d.feed(@slip.encode(b"b", leading_end=false)) is [Frame(5L, b)] else {
+    fail("wrong second offset")
+  }
+  assert_true(a == b"\xc0\xdb" && b == b"b")
+  assert_true(@slip.encode(b"", leading_end=false).is_empty())
+}

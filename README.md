@@ -50,7 +50,7 @@ moon run cmd/inspect -- --jsonl examples/recovery.bin
 
 ## 库接口
 
-- `encode(payload)` 对非空数据加帧，并转义帧内的 `C0` 和 `DB` 字节。空数据编码成空字节串。
+- `encode(payload)` 对非空数据加帧，并转义帧内的 `C0` 和 `DB` 字节。空数据编码成空字节串。默认在帧前后都写入分隔符；对只接受尾分隔符的设备，使用 encode(payload, leading_end=false)。
 - `Decoder::new(max_frame_size=...)` 创建流式解码器。默认上限为 1006 个解码后的字节，上限必须为正数。
 - `decoder.feed(chunk)` 返回当前块产生的有效帧和诊断事件。转义对可以横跨两个块。
 - `decoder.finish()` 在输入结束时报告最后一个未闭合的帧，然后将偏移重置为零。
