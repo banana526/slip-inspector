@@ -1,7 +1,7 @@
 ///|
 fn usage() -> Unit {
   println(
-    "Usage: slip-inspector [--jsonl] [--sync-on-end] [--max-frame-size N] <capture-file | - | --demo>",
+    "Usage: slip-inspector [--jsonl] [--summary] [--sync-on-end] [--max-frame-size N] <capture-file | - | --demo>",
   )
 }
 
@@ -16,11 +16,19 @@ fn inspect(
   jsonl : Bool,
   limit : Int32,
   sync_on_end : Bool,
+  summary : Bool,
 ) -> Unit raise @slip.ConfigError {
   let decoder = @slip.Decoder::new(max_frame_size=limit, sync_on_end~)
   let mut frames = 0L
   let mut errors = 0L
   fn report(event : @slip.DecodeEvent) -> Unit {
+    if summary {
+      match event {
+        Frame(_, _) => frames += 1L
+        _ => errors += 1L
+      }
+      return
+    }
     match event {
       Frame(at, payload) => {
         frames = frames + 1L
@@ -127,6 +135,7 @@ fn main {
     usage()
     return
   }
+  let mut summary = false
   let mut jsonl = false
   let mut sync_on_end = false
   let mut limit = 1006
@@ -134,6 +143,7 @@ fn main {
   while index < count - 1 {
     match argument(index) {
       "--sync-on-end" => sync_on_end = true
+      "--summary" => summary = true
       "--jsonl" => jsonl = true
       "--max-frame-size" => {
         index += 1
@@ -156,13 +166,14 @@ fn main {
   }
   if index >= count ||
     argument(index) == "--sync-on-end" ||
+    argument(index) == "--summary" ||
     argument(index) == "--jsonl" ||
     argument(index) == "--max-frame-size" {
     usage()
     set_status(64)
     return
   }
-  inspect(argument(index), jsonl, limit, sync_on_end) catch {
+  inspect(argument(index), jsonl, limit, sync_on_end, summary) catch {
     _ => {
       stderr("Cannot initialize SLIP decoder")
       set_status(1)

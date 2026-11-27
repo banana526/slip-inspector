@@ -27,6 +27,8 @@ frames=2 errors=1
 
 退出码 `0` 表示读取完成且无帧错误，`1` 表示读取或运行失败，`2` 表示检测到帧错误，`64` 表示参数数量错误。演示会返回 `2`。
 
+批量检查时，--summary 只输出最终帧数和错误数，跳过载荷的十六进制转换。可与 --jsonl 组合，退出码保留原有语义。
+
 ## 用一份坏包复核诊断
 
 [示例抓包](examples/recovery.bin) 包含 15 个合成字节。用十六进制查看时，内容为 `c0 41 db dc c0 db 78 21 c0 00 db dd c0 42 db`。从仓库根目录运行以下命令，或在发布包中运行 `node dist/slip-inspector.cjs --jsonl examples/recovery.bin`。

@@ -85,3 +85,9 @@ test('mid-frame capture can synchronize at the first END', () => {
   assert.deepEqual(records[0], {type: 'frame', offset: '2', length: 1, hex: '42'});
   assert.equal(records[1].frames, '1');
 });
+
+test('summary suppresses payload output and includes EOF diagnostics', () => {
+  assert.deepEqual(parseLines(run(['--summary', '--jsonl', capture], 2).stdout), [expected.at(-1)]);
+  const wire = Buffer.from([65, 192]);
+  assert.equal(run(['--summary', '-'], 0, wire).stdout.trim(), 'frames=1 errors=0');
+});
