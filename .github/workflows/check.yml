@@ -36,3 +36,20 @@ jobs:
         run: |
           python -m pip install --no-deps --only-binary=:all: sliplib==0.7.1
           python tests/interop.py _build/js/release/build/cmd/inspect/inspect.js
+
+      - name: Stage and verify standalone Node package
+        run: |
+          mkdir -p "$RUNNER_TEMP/slip-package/dist"
+          cp _build/js/release/build/cmd/inspect/inspect.js "$RUNNER_TEMP/slip-package/dist/slip-inspector.cjs"
+          cp -R README.md LICENSE examples "$RUNNER_TEMP/slip-package/"
+          node tests/cli.cjs "$RUNNER_TEMP/slip-package/dist/slip-inspector.cjs"
+          cd "$RUNNER_TEMP/slip-package"
+          status=0
+          node dist/slip-inspector.cjs --summary examples/recovery.bin > "$RUNNER_TEMP/summary.txt" || status=$?
+          test "$status" -eq 2
+          grep -Fx 'frames=2 errors=2' "$RUNNER_TEMP/summary.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slip-inspector-node
+          path: ${{ runner.temp }}/slip-package/
+          if-no-files-found: error

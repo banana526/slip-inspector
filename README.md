@@ -14,6 +14,8 @@ moon run cmd/inspect -- --demo
 moon run cmd/inspect -- capture.bin
 ```
 
+可从 GitHub Actions 的成功运行页面下载 slip-inspector-node 构建产物，其中包含独立程序、示例和许可证。解压后进入包目录。
+
 收到含 `dist/` 的发布包时，可以用 `node dist/slip-inspector.cjs --demo` 直接运行同一个演示，只需 Node.js。
 
 传入 `-` 可从标准输入读取原始字节。内置演示包含两帧有效数据和一次非法转义，预期输出如下。
