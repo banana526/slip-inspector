@@ -96,9 +96,7 @@ fn inspect(
     }
   }
   fn consume(chunk : Bytes) -> Unit {
-    for event in decoder.feed(chunk) {
-      report(event)
-    }
+    decoder.feed_each(chunk, report)
   }
   if input == "--demo" {
     consume(b"\xc0a\xdb")

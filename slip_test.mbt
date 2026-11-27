@@ -162,3 +162,18 @@ test "trailing-only framing interoperates in a sequence without empty separators
   assert_true(a == b"\xc0\xdb" && b == b"b")
   assert_true(@slip.encode(b"", leading_end=false).is_empty())
 }
+
+///|
+test "event callback and batch consumers can alternate without losing decoder state" {
+  let d = @slip.Decoder::new()
+  ignore(d.feed(b"a\xdb"))
+  let seen : Array[@slip.DecodeEvent] = []
+  d.feed_each(b"\xdc\xc0\xdbx\xc0b", e => seen.push(e))
+  guard d.feed(b"\xc0") is [Frame(7L, second)] else {
+    fail("lost buffered byte")
+  }
+  guard seen is [Frame(0L, first), InvalidEscape(5L, bad)] else {
+    fail("wrong callback order")
+  }
+  assert_true(first == b"a\xc0" && second == b"b" && bad == b'x')
+}

@@ -83,10 +83,10 @@ fn Decoder::append_payload(
   self : Decoder,
   byte : Byte,
   at : Int64,
-  events : Array[DecodeEvent],
+  emit : (DecodeEvent) -> Unit,
 ) -> Unit {
   if self.payload.length() == self.limit {
-    events.push(TooLong(at))
+    emit(TooLong(at))
     self.payload.clear()
     self.discarding = true
   } else {
@@ -98,14 +98,26 @@ fn Decoder::append_payload(
 /// Consume a capture chunk. Offsets count raw bytes from the start of the stream.
 pub fn Decoder::feed(self : Decoder, chunk : Bytes) -> Array[DecodeEvent] {
   let events : Array[DecodeEvent] = []
+  self.feed_each(chunk, event => events.push(event))
+  events
+}
+
+///|
+/// Deliver events as their wire bytes are consumed. Finish the callback before
+/// feeding or resetting this decoder again. Frame payloads are owned snapshots.
+pub fn Decoder::feed_each(
+  self : Decoder,
+  chunk : Bytes,
+  emit : (DecodeEvent) -> Unit,
+) -> Unit {
   for byte in chunk {
     let at = self.offset
     self.offset = self.offset + 1L
     if byte == end_byte {
       if self.escaping {
-        events.push(InvalidEscape(at, byte))
+        emit(InvalidEscape(at, byte))
       } else if !self.discarding && self.payload.length() > 0 {
-        events.push(Frame(self.frame_start, Bytes::from_array(self.payload)))
+        emit(Frame(self.frame_start, Bytes::from_array(self.payload)))
       }
       self.payload.clear()
       self.escaping = false
@@ -116,21 +128,20 @@ pub fn Decoder::feed(self : Decoder, chunk : Bytes) -> Array[DecodeEvent] {
     } else if self.escaping {
       self.escaping = false
       if byte == escaped_end {
-        self.append_payload(end_byte, at, events)
+        self.append_payload(end_byte, at, emit)
       } else if byte == escaped_escape {
-        self.append_payload(escape_byte, at, events)
+        self.append_payload(escape_byte, at, emit)
       } else {
-        events.push(InvalidEscape(at, byte))
+        emit(InvalidEscape(at, byte))
         self.payload.clear()
         self.discarding = true
       }
     } else if byte == escape_byte {
       self.escaping = true
     } else {
-      self.append_payload(byte, at, events)
+      self.append_payload(byte, at, emit)
     }
   }
-  events
 }
 
 ///|

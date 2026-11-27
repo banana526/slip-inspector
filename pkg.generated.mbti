@@ -27,6 +27,7 @@ pub struct Decoder {
   mut discarding : Bool
 }
 pub fn Decoder::feed(Self, Bytes) -> Array[DecodeEvent]
+pub fn Decoder::feed_each(Self, Bytes, (DecodeEvent) -> Unit) -> Unit
 pub fn Decoder::finish(Self) -> DecodeEvent?
 pub fn Decoder::new(sync_on_end? : Bool, max_frame_size? : Int32) -> Self raise ConfigError
 
