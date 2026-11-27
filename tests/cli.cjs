@@ -71,3 +71,10 @@ test('help and malformed argument lists have different exit codes', () => {
     assert.match(run(args, 64).stdout, /Usage/);
   }
 });
+
+test('custom decoded limit applies to escaped bytes and rejects invalid values', () => {
+  const wire = Buffer.from([65, 219, 220, 192]);
+  assert.equal(parseLines(run(['--jsonl', '--max-frame-size', '1', '-'], 2, wire).stdout)[0].limit, 1);
+  assert.equal(parseLines(run(['--max-frame-size', '2', '--jsonl', '-'], 0, wire).stdout)[0].hex, '41c0');
+  for (const value of ['0', '-1', '2x', '2147483648']) run(['--max-frame-size', value, '-'], 64);
+});

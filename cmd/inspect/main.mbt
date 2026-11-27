@@ -1,6 +1,8 @@
 ///|
 fn usage() -> Unit {
-  println("Usage: slip-inspector [--jsonl] <capture-file | - | --demo>")
+  println(
+    "Usage: slip-inspector [--jsonl] [--max-frame-size N] <capture-file | - | --demo>",
+  )
 }
 
 ///|
@@ -9,8 +11,11 @@ fn json_line(record : Json) -> Unit {
 }
 
 ///|
-fn inspect(input : String, jsonl : Bool) -> Unit raise @slip.ConfigError {
-  let limit = 1006
+fn inspect(
+  input : String,
+  jsonl : Bool,
+  limit : Int32,
+) -> Unit raise @slip.ConfigError {
   let decoder = @slip.Decoder::new(max_frame_size=limit)
   let mut frames = 0L
   let mut errors = 0L
@@ -121,13 +126,39 @@ fn main {
     usage()
     return
   }
-  let jsonl = count == 2 && argument(0) == "--jsonl"
-  if !jsonl && (count != 1 || argument(0) == "--jsonl") {
+  let mut jsonl = false
+  let mut limit = 1006
+  let mut index = 0
+  while index < count - 1 {
+    match argument(index) {
+      "--jsonl" => jsonl = true
+      "--max-frame-size" => {
+        index += 1
+        let value = argument(index)
+        let parsed = parse_limit(value)
+        if parsed <= 0 {
+          stderr("--max-frame-size requires a positive decimal integer")
+          set_status(64)
+          return
+        }
+        limit = parsed
+      }
+      _ => {
+        usage()
+        set_status(64)
+        return
+      }
+    }
+    index += 1
+  }
+  if index >= count ||
+    argument(index) == "--jsonl" ||
+    argument(index) == "--max-frame-size" {
     usage()
     set_status(64)
     return
   }
-  inspect(argument(if jsonl { 1 } else { 0 }), jsonl) catch {
+  inspect(argument(index), jsonl, limit) catch {
     _ => {
       stderr("Cannot initialize SLIP decoder")
       set_status(1)

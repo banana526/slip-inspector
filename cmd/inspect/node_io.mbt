@@ -1,4 +1,8 @@
 ///|
+extern "js" fn parse_limit(value : String) -> Int32 =
+  #|value => /^[0-9]+$/.test(value) && Number(value) <= 2147483647 ? Number(value) : 0
+
+///|
 extern "js" fn argument_count() -> Int32 = "() => process.argv.length - 2"
 
 ///|
