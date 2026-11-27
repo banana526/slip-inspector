@@ -25,6 +25,7 @@ pub(all) suberror ConfigError {
 
 ///|
 pub struct Decoder {
+  sync_on_end : Bool
   limit : Int32
   payload : Array[Byte]
   mut offset : Int64
@@ -35,18 +36,20 @@ pub struct Decoder {
 
 ///|
 pub fn Decoder::new(
+  sync_on_end~ : Bool = false,
   max_frame_size~ : Int32 = 1006,
 ) -> Decoder raise ConfigError {
   if max_frame_size <= 0 {
     raise NonPositiveLimit(max_frame_size)
   }
   {
+    sync_on_end,
     limit: max_frame_size,
     payload: [],
     offset: 0L,
     frame_start: 0L,
     escaping: false,
-    discarding: false,
+    discarding: sync_on_end,
   }
 }
 
@@ -140,6 +143,6 @@ pub fn Decoder::finish(self : Decoder) -> DecodeEvent? {
   self.offset = 0L
   self.frame_start = 0L
   self.escaping = false
-  self.discarding = false
+  self.discarding = self.sync_on_end
   event
 }

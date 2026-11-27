@@ -136,3 +136,16 @@ test "discarding across chunks produces one diagnostic and finish resets offsets
   }
   assert_true(payload == b"\xc0")
 }
+
+///|
+test "synchronize on a delimiter when capture starts halfway through a frame" {
+  let d = @slip.Decoder::new(sync_on_end=true)
+  assert_true(d.feed(b"\xdbx").is_empty())
+  guard d.feed(b"\xc0ok\xc0") is [Frame(3L, data)] else {
+    fail("wrong alignment")
+  }
+  assert_true(data == b"ok")
+  guard d.finish() is None else { fail("unexpected EOF") }
+  assert_true(d.feed(b"partial").is_empty())
+  guard d.finish() is None else { fail("sync policy lost on reuse") }
+}

@@ -78,3 +78,10 @@ test('custom decoded limit applies to escaped bytes and rejects invalid values',
   assert.equal(parseLines(run(['--max-frame-size', '2', '--jsonl', '-'], 0, wire).stdout)[0].hex, '41c0');
   for (const value of ['0', '-1', '2x', '2147483648']) run(['--max-frame-size', value, '-'], 64);
 });
+
+test('mid-frame capture can synchronize at the first END', () => {
+  const wire = Buffer.from([65, 192, 66, 192]);
+  const records = parseLines(run(['--sync-on-end', '--jsonl', '-'], 0, wire).stdout);
+  assert.deepEqual(records[0], {type: 'frame', offset: '2', length: 1, hex: '42'});
+  assert.equal(records[1].frames, '1');
+});

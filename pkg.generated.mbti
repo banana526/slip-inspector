@@ -18,6 +18,7 @@ pub(all) enum DecodeEvent {
 }
 
 pub struct Decoder {
+  sync_on_end : Bool
   limit : Int32
   payload : Array[Byte]
   mut offset : Int64
@@ -27,7 +28,7 @@ pub struct Decoder {
 }
 pub fn Decoder::feed(Self, Bytes) -> Array[DecodeEvent]
 pub fn Decoder::finish(Self) -> DecodeEvent?
-pub fn Decoder::new(max_frame_size? : Int32) -> Self raise ConfigError
+pub fn Decoder::new(sync_on_end? : Bool, max_frame_size? : Int32) -> Self raise ConfigError
 
 // Type aliases
 
