@@ -91,3 +91,28 @@ test('summary suppresses payload output and includes EOF diagnostics', () => {
   const wire = Buffer.from([65, 192]);
   assert.equal(run(['--summary', '-'], 0, wire).stdout.trim(), 'frames=1 errors=0');
 });
+
+test('classifies every possible escape follower and recovers the next packet', () => {
+  const bytes = [];
+  const records = [];
+  let good = 0;
+  let bad = 0;
+  for (let value = 0; value <= 255; value++) {
+    const start = bytes.length;
+    bytes.push(0x41, 0xdb, value, 0xc0);
+    if (value === 0xdc || value === 0xdd) {
+      const hex = value === 0xdc ? '41c0' : '41db';
+      records.push({type: 'frame', offset: String(start), length: 2, hex});
+      good++;
+    } else {
+      records.push({type: 'error', offset: String(start + 2), code: 'invalid_escape',
+        byte_hex: value.toString(16).padStart(2, '0')});
+      bad++;
+    }
+    records.push({type: 'frame', offset: String(bytes.length), length: 1, hex: '42'});
+    bytes.push(0x42, 0xc0);
+    good++;
+  }
+  records.push({type: 'summary', frames: String(good), errors: String(bad)});
+  assert.deepEqual(parseLines(run(['--jsonl', '-'], 2, Buffer.from(bytes)).stdout), records);
+});
