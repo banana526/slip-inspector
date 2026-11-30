@@ -18,7 +18,7 @@ extern "js" fn stderr(text : String) -> Unit = "text => console.error(text)"
 extern "js" fn set_status(status : Int32) -> Unit = "status => { process.exitCode = status }"
 
 ///|
-extern "js" fn read_capture(path : String, consume : (Bytes) -> Unit) -> String =
+extern "js" fn read_capture(path : String, consume : (Bytes) -> Bool) -> String =
   #|(path, consume) => {
   #|  const fs = require('node:fs');
   #|  try {
@@ -28,7 +28,7 @@ extern "js" fn read_capture(path : String, consume : (Bytes) -> Unit) -> String 
   #|      const buffer = new Uint8Array(4096);
   #|      let size;
   #|      while ((size = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
-  #|        consume(buffer.subarray(0, size));
+  #|        if (!consume(buffer.subarray(0, size))) break;
   #|      }
   #|    } finally {
   #|      if (!useStdin) fs.closeSync(fd);

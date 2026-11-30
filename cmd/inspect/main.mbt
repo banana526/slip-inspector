@@ -1,7 +1,10 @@
 ///|
 fn usage() -> Unit {
   println(
-    "Usage: slip-inspector [--jsonl] [--summary] [--sync-on-end] [--max-frame-size N] <capture-file | - | --demo>",
+    "Usage: slip-inspector [--jsonl] [--summary] [--capture-stats] [--hex-input] [--ipv4] [--sync-on-end] [--max-frame-size N] <capture-file | - | --demo>",
+  )
+  println(
+    "Use --hex-input for ASCII hexadecimal logs and --ipv4 for IPv4 details.",
   )
 }
 
@@ -11,17 +14,34 @@ fn json_line(record : Json) -> Unit {
 }
 
 ///|
+struct InspectOptions {
+  jsonl : Bool
+  limit : Int32
+  sync_on_end : Bool
+  summary : Bool
+  hex_input : Bool
+  capture_stats : Bool
+  ipv4 : Bool
+}
+
+///|
 fn inspect(
   input : String,
-  jsonl : Bool,
-  limit : Int32,
-  sync_on_end : Bool,
-  summary : Bool,
+  options : InspectOptions,
 ) -> Unit raise @slip.ConfigError {
+  let { jsonl, limit, sync_on_end, summary, .. } = options
   let decoder = @slip.Decoder::new(max_frame_size=limit, sync_on_end~)
+  let counter = if options.capture_stats {
+    Some(@slip.CaptureCounter::new())
+  } else {
+    None
+  }
   let mut frames = 0L
   let mut errors = 0L
   fn report(event : @slip.DecodeEvent) -> Unit {
+    if counter is Some(stats) {
+      stats.add_event(event)
+    }
     if summary {
       match event {
         Frame(_, _) => frames += 1L
@@ -32,17 +52,7 @@ fn inspect(
     match event {
       Frame(at, payload) => {
         frames = frames + 1L
-        let data = hex(payload)
-        if jsonl {
-          json_line({
-            "type": "frame",
-            "offset": Json::string(at.to_string()),
-            "length": Json::number(payload.length().to_double()),
-            "hex": Json::string(data),
-          })
-        } else {
-          println("frame offset=\{at} length=\{payload.length()} hex=\{data}")
-        }
+        report_frame(at, payload, jsonl, options.ipv4)
       }
       InvalidEscape(at, byte) => {
         errors = errors + 1L
@@ -96,13 +106,23 @@ fn inspect(
     }
   }
   fn consume(chunk : Bytes) -> Unit {
+    if counter is Some(stats) {
+      stats.add_wire(chunk)
+    }
     decoder.feed_each(chunk, report)
   }
   if input == "--demo" {
     consume(b"\xc0a\xdb")
     consume(b"\xdc\xc0\xdbx\xc0ok\xc0")
   } else {
-    let io_error = read_capture(input, consume)
+    let io_error = if options.hex_input {
+      read_hex_capture(input, consume)
+    } else {
+      read_capture(input, chunk => {
+        consume(chunk)
+        true
+      })
+    }
     if !io_error.is_empty() {
       stderr("Cannot read capture: \{io_error}")
       set_status(1)
@@ -111,6 +131,14 @@ fn inspect(
   }
   if decoder.finish() is Some(event) {
     report(event)
+  }
+  if counter is Some(stats) {
+    let snapshot = stats.snapshot()
+    if jsonl {
+      json_line(stats_record(snapshot))
+    } else {
+      stats_text(snapshot)
+    }
   }
   if jsonl {
     json_line({
@@ -127,6 +155,50 @@ fn inspect(
 }
 
 ///|
+fn read_hex_capture(path : String, consume : (Bytes) -> Unit) -> String {
+  let parser = @slip.HexInput::new()
+  let mut hex_error = ""
+  let io_error = read_capture(path, source => {
+    try {
+      parser.feed_each(source, consume)
+      true
+    } catch {
+      error => {
+        hex_error = error.describe()
+        false
+      }
+    }
+  })
+  if !hex_error.is_empty() {
+    return hex_error
+  }
+  if !io_error.is_empty() {
+    return io_error
+  }
+  try {
+    parser.finish()
+    ""
+  } catch {
+    error => error.describe()
+  }
+}
+
+///|
+fn is_option(value : String) -> Bool {
+  match value {
+    "--sync-on-end"
+    | "--summary"
+    | "--jsonl"
+    | "--max-frame-size"
+    | "--capture-stats"
+    | "--hex-input"
+    | "--ipv4"
+    | "--help" => true
+    _ => false
+  }
+}
+
+///|
 fn main {
   let count = argument_count()
   if count == 1 && argument(0) == "--help" {
@@ -136,6 +208,9 @@ fn main {
   let mut summary = false
   let mut jsonl = false
   let mut sync_on_end = false
+  let mut capture_stats = false
+  let mut hex_input = false
+  let mut ipv4 = false
   let mut limit = 1006
   let mut index = 0
   while index < count - 1 {
@@ -143,6 +218,9 @@ fn main {
       "--sync-on-end" => sync_on_end = true
       "--summary" => summary = true
       "--jsonl" => jsonl = true
+      "--capture-stats" => capture_stats = true
+      "--hex-input" => hex_input = true
+      "--ipv4" => ipv4 = true
       "--max-frame-size" => {
         index += 1
         let value = argument(index)
@@ -162,16 +240,31 @@ fn main {
     }
     index += 1
   }
-  if index >= count ||
-    argument(index) == "--sync-on-end" ||
-    argument(index) == "--summary" ||
-    argument(index) == "--jsonl" ||
-    argument(index) == "--max-frame-size" {
+  if index >= count || is_option(argument(index)) {
     usage()
     set_status(64)
     return
   }
-  inspect(argument(index), jsonl, limit, sync_on_end, summary) catch {
+  let input = argument(index)
+  if (hex_input && input == "--demo") || (ipv4 && summary) {
+    let reason = if hex_input && input == "--demo" {
+      "--hex-input requires a file or standard input"
+    } else {
+      "--ipv4 requires frame output and cannot be combined with --summary"
+    }
+    stderr(reason)
+    set_status(64)
+    return
+  }
+  inspect(input, {
+    jsonl,
+    limit,
+    sync_on_end,
+    summary,
+    hex_input,
+    capture_stats,
+    ipv4,
+  }) catch {
     _ => {
       stderr("Cannot initialize SLIP decoder")
       set_status(1)

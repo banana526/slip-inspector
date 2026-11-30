@@ -1,0 +1,5 @@
+# The bytes in recovery.bin, in a copy-friendly serial log format.
+C0 41 DB DC C0
+DB 78 21 C0      # Invalid escape, then the next delimiter.
+00 DB DD C0
+42 DB            # The final frame has no delimiter.

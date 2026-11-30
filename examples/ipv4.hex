@@ -1,0 +1,7 @@
+# RFC 5737 documentation addresses, 192.0.2.1 to 198.51.100.2.
+# IPv4 ICMP echo with one data byte and valid checksums.
+# The source address starts with C0, encoded on the wire as DB DC.
+C0
+45 00 00 1D 00 01 00 00 40 01 8E A8 DB DC 00 02 01 C6 33 64 02
+08 00 B6 FE 00 00 00 01 41
+C0

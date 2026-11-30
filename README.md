@@ -50,6 +50,28 @@ moon run cmd/inspect -- --jsonl examples/recovery.bin
 
 如果采集从传输中途开始，可加 --sync-on-end 跳过首个分隔符之前的残帧。偏移仍从文件开头计算；没有前导分隔符的完整抓包请使用默认模式，以保留第一帧。
 
+## 导入十六进制日志并查看抓包统计
+
+串口监视器复制出来的纯十六进制字节可以直接作为输入，例如 [recovery.hex](examples/recovery.hex)。支持大小写、连续或空白分隔的字节，以及从 `#` 到行尾的注释。每个字节的两位十六进制数字必须相邻。
+
+```sh
+moon run cmd/inspect -- --hex-input --capture-stats --summary examples/recovery.hex
+```
+
+示例会统计 15 个输入字节、4 个原始分隔符、2 帧有效数据、4 个有效载荷字节，并在偏移 6 和 13 记录两类错误。统计包含有效帧的最短和最长长度，以及 1–32、33–128、129–512、513 及以上四个长度区间的帧数。JSON Lines 模式在最终 `summary` 前增加一条 `capture_stats` 记录。
+
+帧偏移仍指向十六进制文本还原出的字节流。遇到十六进制输入错误时，标准错误会另报原文件的行、列和字节偏移，退出码为 `1`。此前已经产生的诊断仍会输出，此时没有最终汇总。可同时使用 `--sync-on-end` 和 `--max-frame-size`。
+
+## 检查 SLIP 帧中的 IPv4 数据包
+
+```sh
+moon run cmd/inspect -- --hex-input --ipv4 --jsonl examples/ipv4.hex
+```
+
+示例解出从 192.0.2.1 发往 198.51.100.2 的一条 ICMP Echo 请求，可核对 IP 头和 ICMP 校验和。真实抓包中，`--ipv4` 会额外显示 IPv4 地址、长度、分片、头部选项和校验结果。支持检查 TCP、UDP 和 ICMP 的基本头部与校验和。UDP 的零校验和显示为 `null`。分片仅报告分片信息，需由其他工具完成重组。头部选项偏移从 IPv4 数据包的首字节计数。
+
+使用 `--ipv4` 时，正常 SLIP 帧会保留原始载荷。IPv4 检查结果只补充诊断，SLIP 帧计数和退出码仍按分帧结果计算。设备自定义载荷可以使用默认模式。
+
 ## 库接口
 
 - `encode(payload)` 对非空数据加帧，并转义帧内的 `C0` 和 `DB` 字节。空数据编码成空字节串。默认在帧前后都写入分隔符；对只接受尾分隔符的设备，使用 encode(payload, leading_end=false)。
@@ -57,6 +79,9 @@ moon run cmd/inspect -- --jsonl examples/recovery.bin
 - `decoder.feed(chunk)` 返回当前块产生的有效帧和诊断事件。转义对可以横跨两个块。
 - decoder.feed_each(chunk, callback) 在帧结束或检测到异常时立即调用回调，可直接处理事件，无需为整块构造结果数组。回调返回前应避免再次操作同一解码器。
 - `decoder.finish()` 在输入结束时报告最后一个未闭合的帧，然后将偏移重置为零。
+- `HexInput::new()` 创建文本解码器。用 `feed_each` 分块还原原始字节，用 `finish` 检查输入结尾是否残留半个字节。
+- `CaptureCounter::new()` 创建聚合计数器。用 `add_wire` 和 `add_event` 记录同一抓包的字节和诊断事件，用 `snapshot` 读取统计结果。
+- `inspect_ipv4(payload)` 检查单个帧的 IPv4 载荷，返回结构化数据或带长度、版本信息的错误。校验和结果作为载荷诊断信息。
 
 偏移从零开始，按原始输入字节计数。有效帧使用首个帧内字节的偏移，非法转义和超长帧使用触发错误的字节偏移，截断诊断使用未闭合帧的起始偏移。协议本身只定义分帧和转义，载荷校验由上层协议处理。
 
@@ -80,6 +105,7 @@ node tests/cli.cjs _build/js/release/build/cmd/inspect/inspect.js
 
 - **库测试**覆盖一份 9 字节混合抓包的全部 256 种分块方式。无论在哪些位置断开，都应返回相同的坏帧偏移、恢复后的载荷和末尾截断诊断。
 - **命令行回归**通过独立 Node 进程读取文件和标准输入，检查示例输出、错误码、含中文和空格的路径，以及恰好跨 4096 字节读取边界的转义对。
+- **文本与 IPv4 回归**比对同一抓包二进制和十六进制导入的诊断，检查跨块十六进制数字、源文件位置、长度分布、分片、变长头部、损坏校验和与奇数字节载荷。
 - **外部基线**使用 Python 的 [SlipLib](https://sliplib.readthedocs.io/en/stable/module.html) 作为发送端。固定种子生成的样本及边界样本共 132 组，在有、无前导分隔符两种模式下分别发送，逐帧比较原始载荷、长度和偏移。损坏数据的诊断另用手工标注样例检查。该验证使用合成数据，尚无实机采集或第三方采用记录。
 
 在独立的 Python 3.10+ 环境中运行互操作检查。Python 和 SlipLib 仅供验证使用。
@@ -92,3 +118,5 @@ python tests/interop.py _build/js/release/build/cmd/inspect/inspect.js
 一次回归验证实验在临时副本中让 `feed` 每次返回前都清除待转义状态。JavaScript 后端的 10 项测试有 4 项失败，包括跨块非法转义和混合抓包切分测试。仓库保留正确实现，可用上面的命令复验。
 
 本项目使用 ChatGPT 辅助设计、实现、编写测试与文档。分帧与诊断由 MoonBit 实现，Node.js 提供文件读取和终端输出。
+
+IPv4 和传输层诊断依据 [RFC 791](https://www.rfc-editor.org/rfc/rfc791.html)、[RFC 768](https://www.rfc-editor.org/rfc/rfc768.html)、[RFC 9293](https://www.rfc-editor.org/rfc/rfc9293.html)、[RFC 792](https://www.rfc-editor.org/rfc/rfc792.html) 实现，校验计算参考 [RFC 1071](https://www.rfc-editor.org/rfc/rfc1071.html)。

@@ -6,6 +6,7 @@ package "slip-inspector/slip/cmd/inspect"
 // Errors
 
 // Types and methods
+type InspectOptions
 
 // Type aliases
 

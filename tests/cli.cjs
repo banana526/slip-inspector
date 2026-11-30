@@ -116,3 +116,126 @@ test('classifies every possible escape follower and recovers the next packet', (
   records.push({type: 'summary', frames: String(good), errors: String(bad)});
   assert.deepEqual(parseLines(run(['--jsonl', '-'], 2, Buffer.from(bytes)).stdout), records);
 });
+
+test('text logs and binary captures agree on offsets and report grouped diagnostics', () => {
+  const flags = ['--jsonl', '--capture-stats'];
+  const hexLog = path.join(examples, 'recovery.hex');
+  const result = parseLines(run([...flags, '--hex-input', hexLog], 2).stdout);
+  assert.deepEqual(result, parseLines(run([...flags, capture], 2).stdout));
+  assert.deepEqual(result.at(-2), {
+    type: 'capture_stats', wire_bytes: '15', delimiters: '4',
+    valid_frames: '2', payload_bytes: '4',
+    errors: {
+      invalid_escape: '1', too_long: '0', incomplete_escape: '1',
+      missing_delimiter: '0', first_offset: '6', last_offset: '13',
+    },
+    lengths: { shortest: 2, longest: 2, '1_32': '2', '33_128': '0', '129_512': '0', '513_plus': '0' },
+  });
+  assert.deepEqual(parseLines(run([...flags, '--summary', capture], 2).stdout), result.slice(-2));
+  const empty = parseLines(run([...flags, '-'], 0, '').stdout)[0];
+  assert.equal(empty.lengths.shortest, null);
+  assert.equal(empty.errors.first_offset, null);
+});
+
+test('hex input accepts split digits and reports the exact source position of malformed input', () => {
+  const splitAtFirstDigit = ' '.repeat(4095) + '41C0';
+  const flags = ['--hex-input', '--jsonl', '-'];
+  assert.equal(parseLines(run(flags, 0, splitAtFirstDigit).stdout)[0].hex, '41');
+  const invalid = run(flags, 1, '#x\r\n41C0 G0');
+  assert.deepEqual(parseLines(invalid.stdout), [{ type: 'frame', offset: '0', length: 1, hex: '41' }]);
+  assert.match(invalid.stderr, /line 2, column 6, source byte 9/);
+  const dangling = run(flags, 1, '#x\n4');
+  assert.equal(dangling.stdout, '');
+  assert.match(dangling.stderr, /incomplete hexadecimal byte at line 2, column 1, source byte 3/);
+  run(['--hex-input', '--demo'], 64);
+  run(['--ipv4', '--summary', '-'], 64);
+});
+
+test('optional IPv4 decoding reports validated ICMP and does not change SLIP error counts', () => {
+  const records = parseLines(run(['--ipv4', '--hex-input', '--jsonl',
+    path.join(examples, 'ipv4.hex')], 0).stdout);
+  const { ipv4 } = records[0];
+  assert.equal(ipv4.source, '192.0.2.1');
+  assert.equal(ipv4.destination, '198.51.100.2');
+  assert.equal(ipv4.total_length, 29);
+  assert.equal(ipv4.checksum_valid, true);
+  assert.deepEqual(ipv4.transport, {
+    kind: 'icmp', type: 8, code: 0, echo: { identifier: 0, sequence: 1 }, checksum_valid: true,
+  });
+  assert.deepEqual(records[1], { type: 'summary', frames: '1', errors: '0' });
+  assert.equal(parseLines(run(['--ipv4', '--jsonl', '-'], 0, Buffer.from([0x60, 0xc0])).stdout)[0]
+    .ipv4.error, 'wrong_version');
+});
+
+function internetChecksum(bytes) {
+  let sum = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    sum += bytes[i] << (i % 2 === 0 ? 8 : 0);
+  }
+  while (sum > 0xffff) sum = (sum % 0x10000) + Math.floor(sum / 0x10000);
+  return 0xffff - sum;
+}
+
+function ipPacket(protocol, body, { options = [], fragment = 0, checksumAt } = {}) {
+  const header = Buffer.from([
+    0x45 + options.length / 4, 0, 0, 0, 0, 7, 0, 0, 64, protocol, 0, 0,
+    192, 0, 2, 1, 198, 51, 100, 2, ...options,
+  ]);
+  header.writeUInt16BE(header.length + body.length, 2);
+  header.writeUInt16BE(fragment, 6);
+  header.writeUInt16BE(internetChecksum(header), 10);
+  if (checksumAt !== undefined) {
+    const tail = Buffer.from([0, protocol, 0, body.length]);
+    body.writeUInt16BE(internetChecksum(Buffer.concat([header.subarray(12, 20), tail, body])), checksumAt);
+  }
+  return Buffer.concat([header, body]);
+}
+
+function inspectIp(packet) {
+  const wire = [0xc0];
+  for (const byte of packet) {
+    if (byte === 0xc0) wire.push(0xdb, 0xdc);
+    else if (byte === 0xdb) wire.push(0xdb, 0xdd);
+    else wire.push(byte);
+  }
+  wire.push(0xc0);
+  return parseLines(run(['--ipv4', '--jsonl', '-'], 0, Buffer.from(wire)).stdout)[0].ipv4;
+}
+
+test('IPv4 separates UDP checksum states, invalid lengths and fragmentation', () => {
+  const udp = Buffer.from([0x01, 0x02, 0x01, 0x03, 0, 9, 0, 0, 0x41]);
+  const noChecksum = inspectIp(ipPacket(17, udp));
+  assert.deepEqual(noChecksum.transport, {
+    kind: 'udp', source_port: 258, destination_port: 259, length: 9,
+    trailing_bytes: 0, checksum_valid: null,
+  });
+  const good = ipPacket(17, udp, { checksumAt: 6 });
+  assert.equal(inspectIp(good).transport.checksum_valid, true);
+  good[good.length - 1] ^= 1;
+  assert.equal(inspectIp(good).transport.checksum_valid, false);
+  assert.equal(inspectIp(ipPacket(17, udp, { fragment: 0x2001 })).fragment_offset_bytes, 8);
+  assert.deepEqual(inspectIp(ipPacket(17, udp, { fragment: 0x2000 })).transport, { kind: 'fragment' });
+  udp[5] = 10;
+  assert.equal(inspectIp(ipPacket(17, udp)).transport.error, 'invalid_udp_length');
+  assert.equal(inspectIp(good.subarray(0, -1)).error, 'incomplete_ipv4_packet');
+});
+
+test('IPv4 validates TCP and diagnoses malformed options without discarding the frame', () => {
+  const tcp = Buffer.from([
+    0, 80, 0, 81, 255, 255, 255, 255, 0, 0, 0, 1, 0x60, 2, 0x12, 0x34, 0, 0, 0, 0,
+    1, 2, 3, 99, 42,
+  ]);
+  const result = inspectIp(ipPacket(6, tcp, { options: [1, 0, 0, 0], checksumAt: 16 }));
+  assert.equal(result.checksum_valid, true);
+  assert.deepEqual(result.options, [{ kind: 1, offset: 20, length: 1 }, { kind: 0, offset: 21, length: 1 }]);
+  assert.equal(result.transport.checksum_valid, true);
+  assert.equal(result.transport.sequence, '4294967295');
+  assert.equal(result.transport.data_length, 1);
+  assert.deepEqual(result.transport.options, [{ kind: 1, offset: 44, length: 1 }, { kind: 2, offset: 45, length: 3 }]);
+  const invalid = ipPacket(6, tcp, { options: [2, 6, 0, 0] });
+  assert.equal(inspectIp(invalid).options.error, 'invalid_option_length');
+  invalid[8] ^= 1;
+  assert.equal(inspectIp(invalid).checksum_valid, false);
+  tcp[12] = 0x70;
+  assert.equal(inspectIp(ipPacket(6, tcp)).transport.error, 'invalid_tcp_header_length');
+});

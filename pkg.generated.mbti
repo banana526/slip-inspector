@@ -4,12 +4,46 @@ package "slip-inspector/slip"
 // Values
 pub fn encode(Bytes, leading_end? : Bool) -> Bytes
 
+pub fn inspect_ipv4(Bytes) -> Result[Ipv4Packet, Ipv4Error]
+
 // Errors
 pub(all) suberror ConfigError {
   NonPositiveLimit(Int32)
 }
 
+pub(all) suberror HexInputError {
+  InvalidHexCharacter(HexPosition, Byte)
+  IncompleteHexByte(HexPosition)
+}
+pub fn HexInputError::describe(Self) -> String
+
 // Types and methods
+pub struct CaptureCounter {
+  // private fields
+}
+pub fn CaptureCounter::add_event(Self, DecodeEvent) -> Unit
+pub fn CaptureCounter::add_wire(Self, Bytes) -> Unit
+pub fn CaptureCounter::new() -> Self
+pub fn CaptureCounter::snapshot(Self) -> CaptureStats
+
+pub(all) struct CaptureErrors {
+  invalid_escapes : Int64
+  too_long : Int64
+  incomplete_escapes : Int64
+  missing_delimiters : Int64
+  first_offset : Int64?
+  last_offset : Int64?
+}
+
+pub(all) struct CaptureStats {
+  wire_bytes : Int64
+  delimiters : Int64
+  valid_frames : Int64
+  payload_bytes : Int64
+  errors : CaptureErrors
+  lengths : FrameLengths
+}
+
 pub(all) enum DecodeEvent {
   Frame(Int64, Bytes)
   InvalidEscape(Int64, Byte)
@@ -30,6 +64,123 @@ pub fn Decoder::feed(Self, Bytes) -> Array[DecodeEvent]
 pub fn Decoder::feed_each(Self, Bytes, (DecodeEvent) -> Unit) -> Unit
 pub fn Decoder::finish(Self) -> DecodeEvent?
 pub fn Decoder::new(sync_on_end? : Bool, max_frame_size? : Int32) -> Self raise ConfigError
+
+pub(all) struct EchoFields {
+  identifier : Int32
+  sequence : Int32
+}
+
+pub(all) struct FrameLengths {
+  shortest : Int32?
+  longest : Int32?
+  at_most_32 : Int64
+  from_33_to_128 : Int64
+  from_129_to_512 : Int64
+  over_512 : Int64
+}
+
+pub(all) struct HeaderOption {
+  kind : Int32
+  offset : Int32
+  length : Int32
+}
+
+pub struct HexInput {
+  // private fields
+}
+pub fn HexInput::feed_each(Self, Bytes, (Bytes) -> Unit) -> Unit raise HexInputError
+pub fn HexInput::finish(Self) -> Unit raise HexInputError
+pub fn HexInput::new() -> Self
+
+pub(all) struct HexPosition {
+  offset : Int64
+  line : Int64
+  column : Int64
+}
+pub fn HexPosition::describe(Self) -> String
+
+pub(all) struct IcmpHeader {
+  kind : Int32
+  code : Int32
+  echo : EchoFields?
+  checksum_valid : Bool
+}
+
+pub(all) struct InternetAddress {
+  first : Byte
+  second : Byte
+  third : Byte
+  fourth : Byte
+}
+pub fn InternetAddress::to_string(Self) -> String
+
+pub(all) enum Ipv4Error {
+  EmptyPayload
+  WrongVersion(Int32)
+  ShortHeader(Int32)
+  InvalidHeaderLength(Int32)
+  IncompleteHeader(Int32, Int32)
+  InvalidTotalLength(Int32, Int32)
+  IncompletePacket(Int32, Int32)
+}
+
+pub(all) struct Ipv4Packet {
+  source : InternetAddress
+  destination : InternetAddress
+  header_length : Int32
+  total_length : Int32
+  trailing_bytes : Int32
+  ttl : Int32
+  protocol : Int32
+  dscp : Int32
+  ecn : Int32
+  identification : Int32
+  reserved_flag : Bool
+  dont_fragment : Bool
+  more_fragments : Bool
+  fragment_offset_bytes : Int32
+  checksum_valid : Bool
+  options : OptionScan
+  transport : Transport
+}
+
+pub(all) enum OptionScan {
+  Options(Array[HeaderOption])
+  MissingOptionLength(Int32)
+  InvalidOptionLength(Int32, Int32)
+}
+
+pub(all) struct TcpHeader {
+  source_port : Int32
+  destination_port : Int32
+  sequence : Int64
+  acknowledgment : Int64
+  flags : Int32
+  window : Int32
+  header_length : Int32
+  data_length : Int32
+  checksum_valid : Bool
+  options : OptionScan
+}
+
+pub(all) enum Transport {
+  Tcp(TcpHeader)
+  Udp(UdpHeader)
+  Icmp(IcmpHeader)
+  Fragment
+  Unrecognized
+  ShortTransportHeader(Int32, Int32)
+  InvalidTcpHeaderLength(Int32, Int32)
+  InvalidUdpLength(Int32, Int32)
+}
+
+pub(all) struct UdpHeader {
+  source_port : Int32
+  destination_port : Int32
+  length : Int32
+  trailing_bytes : Int32
+  checksum_valid : Bool?
+}
 
 // Type aliases
 
