@@ -22,6 +22,7 @@ pub struct CaptureCounter {
   // private fields
 }
 pub fn CaptureCounter::add_event(Self, DecodeEvent) -> Unit
+pub fn CaptureCounter::add_frame(Self, Int32) -> Unit
 pub fn CaptureCounter::add_wire(Self, Bytes) -> Unit
 pub fn CaptureCounter::new() -> Self
 pub fn CaptureCounter::snapshot(Self) -> CaptureStats
@@ -55,6 +56,8 @@ pub struct Decoder {
   sync_on_end : Bool
   limit : Int32
   payload : Array[Byte]
+  keep_payload : Bool
+  mut payload_length : Int32
   mut offset : Int64
   mut frame_start : Int64
   mut escaping : Bool
@@ -78,6 +81,13 @@ pub(all) struct FrameLengths {
   from_129_to_512 : Int64
   over_512 : Int64
 }
+
+pub struct FrameScanner {
+  // private fields
+}
+pub fn FrameScanner::feed_each(Self, Bytes, (Int64, Int32) -> Unit, (DecodeEvent) -> Unit) -> Unit
+pub fn FrameScanner::finish(Self) -> DecodeEvent?
+pub fn FrameScanner::new(sync_on_end? : Bool, max_frame_size? : Int32) -> Self raise ConfigError
 
 pub(all) struct HeaderOption {
   kind : Int32

@@ -5,6 +5,38 @@ test "wire escapes and leading delimiter" {
 }
 
 ///|
+test "length-only scanner preserves recovery, offsets and decoded limits at every split" {
+  let wire = b"tail\xc0A\xdb\xdc\xc0\xdbx\xc0abc\xc0D\xc0E\xdb"
+  for split = 0; split <= wire.length(); split = split + 1 {
+    let scanner = @slip.FrameScanner::new(sync_on_end=true, max_frame_size=2)
+    let events : Array[String] = []
+    fn frame(at : Int64, length : Int32) -> Unit {
+      events.push("frame \{at} \{length}")
+    }
+    fn error(event : @slip.DecodeEvent) -> Unit {
+      match event {
+        InvalidEscape(at, byte) => events.push("escape \{at} \{byte.to_int()}")
+        TooLong(at) => events.push("limit \{at}")
+        Unterminated(at, pending) => events.push("eof \{at} \{pending}")
+        Frame(_, _) => events.push("unexpected payload")
+      }
+    }
+    scanner.feed_each(wire[:split].to_owned(), frame, error)
+    scanner.feed_each(wire[split:].to_owned(), frame, error)
+    if scanner.finish() is Some(event) {
+      error(event)
+    }
+    assert_eq(events, [
+      "frame 5 2", "escape 10 120", "limit 14", "frame 16 1", "eof 18 true",
+    ])
+    events.clear()
+    scanner.feed_each(b"skip\xc0Z\xc0", frame, error)
+    assert_eq(events, ["frame 5 1"])
+    assert_true(scanner.finish() is None)
+  }
+}
+
+///|
 test "all bytes round-trip across every possible split" {
   let raw : Array[Byte] = []
   for value = 0; value < 256; value = value + 1 {

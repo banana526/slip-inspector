@@ -28,6 +28,8 @@ pub struct Decoder {
   sync_on_end : Bool
   limit : Int32
   payload : Array[Byte]
+  keep_payload : Bool
+  mut payload_length : Int32
   mut offset : Int64
   mut frame_start : Int64
   mut escaping : Bool
@@ -39,6 +41,15 @@ pub fn Decoder::new(
   sync_on_end~ : Bool = false,
   max_frame_size~ : Int32 = 1006,
 ) -> Decoder raise ConfigError {
+  new_decoder(sync_on_end, max_frame_size, true)
+}
+
+///|
+fn new_decoder(
+  sync_on_end : Bool,
+  max_frame_size : Int32,
+  keep_payload : Bool,
+) -> Decoder raise ConfigError {
   if max_frame_size <= 0 {
     raise NonPositiveLimit(max_frame_size)
   }
@@ -46,6 +57,8 @@ pub fn Decoder::new(
     sync_on_end,
     limit: max_frame_size,
     payload: [],
+    keep_payload,
+    payload_length: 0,
     offset: 0L,
     frame_start: 0L,
     escaping: false,
@@ -85,13 +98,24 @@ fn Decoder::append_payload(
   at : Int64,
   emit : (DecodeEvent) -> Unit,
 ) -> Unit {
-  if self.payload.length() == self.limit {
+  if self.payload_length == self.limit {
     emit(TooLong(at))
-    self.payload.clear()
+    self.clear_payload()
     self.discarding = true
   } else {
-    self.payload.push(byte)
+    self.payload_length += 1
+    if self.keep_payload {
+      self.payload.push(byte)
+    }
   }
+}
+
+///|
+fn Decoder::clear_payload(self : Decoder) -> Unit {
+  if self.keep_payload {
+    self.payload.clear()
+  }
+  self.payload_length = 0
 }
 
 ///|
@@ -110,16 +134,30 @@ pub fn Decoder::feed_each(
   chunk : Bytes,
   emit : (DecodeEvent) -> Unit,
 ) -> Unit {
+  self.scan(
+    chunk,
+    (at, _) => emit(Frame(at, Bytes::from_array(self.payload))),
+    emit,
+  )
+}
+
+///|
+fn Decoder::scan(
+  self : Decoder,
+  chunk : Bytes,
+  frame : (Int64, Int32) -> Unit,
+  emit : (DecodeEvent) -> Unit,
+) -> Unit {
   for byte in chunk {
     let at = self.offset
     self.offset = self.offset + 1L
     if byte == end_byte {
       if self.escaping {
         emit(InvalidEscape(at, byte))
-      } else if !self.discarding && self.payload.length() > 0 {
-        emit(Frame(self.frame_start, Bytes::from_array(self.payload)))
+      } else if !self.discarding && self.payload_length > 0 {
+        frame(self.frame_start, self.payload_length)
       }
-      self.payload.clear()
+      self.clear_payload()
       self.escaping = false
       self.discarding = false
       self.frame_start = self.offset
@@ -133,7 +171,7 @@ pub fn Decoder::feed_each(
         self.append_payload(escape_byte, at, emit)
       } else {
         emit(InvalidEscape(at, byte))
-        self.payload.clear()
+        self.clear_payload()
         self.discarding = true
       }
     } else if byte == escape_byte {
@@ -147,16 +185,47 @@ pub fn Decoder::feed_each(
 ///|
 /// Report any partial final frame and reset this decoder for a new stream.
 pub fn Decoder::finish(self : Decoder) -> DecodeEvent? {
-  let event = if !self.discarding &&
-    (self.escaping || self.payload.length() > 0) {
+  let event = if !self.discarding && (self.escaping || self.payload_length > 0) {
     Some(Unterminated(self.frame_start, self.escaping))
   } else {
     None
   }
-  self.payload.clear()
+  self.clear_payload()
   self.offset = 0L
   self.frame_start = 0L
   self.escaping = false
   self.discarding = self.sync_on_end
   event
+}
+
+///|
+/// Scans frame lengths and diagnostics without buffering decoded payloads.
+pub struct FrameScanner {
+  priv decoder : Decoder
+}
+
+///|
+pub fn FrameScanner::new(
+  sync_on_end~ : Bool = false,
+  max_frame_size~ : Int32 = 1006,
+) -> FrameScanner raise ConfigError {
+  { decoder: new_decoder(sync_on_end, max_frame_size, false), }
+}
+
+///|
+/// Supplies the raw start offset and decoded length for each valid frame.
+/// The second callback receives only errors. Complete callbacks before calling
+/// the same scanner again.
+pub fn FrameScanner::feed_each(
+  self : FrameScanner,
+  chunk : Bytes,
+  frame : (Int64, Int32) -> Unit,
+  error : (DecodeEvent) -> Unit,
+) -> Unit {
+  self.decoder.scan(chunk, frame, error)
+}
+
+///|
+pub fn FrameScanner::finish(self : FrameScanner) -> DecodeEvent? {
+  self.decoder.finish()
 }

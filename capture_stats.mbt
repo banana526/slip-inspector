@@ -83,7 +83,8 @@ pub fn CaptureCounter::add_wire(self : CaptureCounter, chunk : Bytes) -> Unit {
 }
 
 ///|
-fn CaptureCounter::add_length(self : CaptureCounter, length : Int32) -> Unit {
+/// Record one nonempty decoded frame, given just its length.
+pub fn CaptureCounter::add_frame(self : CaptureCounter, length : Int32) -> Unit {
   self.valid_frames += 1L
   self.payload_bytes += length.to_int64()
   match self.shortest {
@@ -119,7 +120,7 @@ pub fn CaptureCounter::add_event(
   event : DecodeEvent,
 ) -> Unit {
   match event {
-    Frame(_, payload) => self.add_length(payload.length())
+    Frame(_, payload) => self.add_frame(payload.length())
     InvalidEscape(at, _) => {
       self.invalid_escapes += 1L
       self.add_error(at)

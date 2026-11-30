@@ -30,7 +30,6 @@ fn inspect(
   options : InspectOptions,
 ) -> Unit raise @slip.ConfigError {
   let { jsonl, limit, sync_on_end, summary, .. } = options
-  let decoder = @slip.Decoder::new(max_frame_size=limit, sync_on_end~)
   let counter = if options.capture_stats {
     Some(@slip.CaptureCounter::new())
   } else {
@@ -38,24 +37,28 @@ fn inspect(
   }
   let mut frames = 0L
   let mut errors = 0L
+  fn count_frame(length : Int32) -> Unit {
+    frames += 1L
+    if counter is Some(stats) {
+      stats.add_frame(length)
+    }
+  }
   fn report(event : @slip.DecodeEvent) -> Unit {
+    if event is Frame(at, payload) {
+      count_frame(payload.length())
+      report_frame(at, payload, jsonl, options.ipv4)
+      return
+    }
+    errors += 1L
     if counter is Some(stats) {
       stats.add_event(event)
     }
     if summary {
-      match event {
-        Frame(_, _) => frames += 1L
-        _ => errors += 1L
-      }
       return
     }
     match event {
-      Frame(at, payload) => {
-        frames = frames + 1L
-        report_frame(at, payload, jsonl, options.ipv4)
-      }
+      Frame(_, _) => ()
       InvalidEscape(at, byte) => {
-        errors = errors + 1L
         let data = hex(Bytes::from_array([byte]))
         if jsonl {
           json_line({
@@ -68,8 +71,7 @@ fn inspect(
           println("error offset=\{at} invalid escape byte=0x\{data}")
         }
       }
-      TooLong(at) => {
-        errors = errors + 1L
+      TooLong(at) =>
         if jsonl {
           json_line({
             "type": "error",
@@ -80,9 +82,7 @@ fn inspect(
         } else {
           println("error offset=\{at} frame exceeds \{limit} decoded bytes")
         }
-      }
-      Unterminated(at, pending_escape) => {
-        errors = errors + 1L
+      Unterminated(at, pending_escape) =>
         if jsonl {
           let code = if pending_escape {
             "incomplete_escape"
@@ -102,14 +102,25 @@ fn inspect(
           }
           println("error offset=\{at} \{reason}")
         }
-      }
     }
+  }
+  let (consume_wire, finish_stream) = if summary {
+    let scanner = @slip.FrameScanner::new(max_frame_size=limit, sync_on_end~)
+    (
+      chunk => {
+        scanner.feed_each(chunk, (_, length) => count_frame(length), report)
+      },
+      () => scanner.finish(),
+    )
+  } else {
+    let decoder = @slip.Decoder::new(max_frame_size=limit, sync_on_end~)
+    (chunk => decoder.feed_each(chunk, report), () => decoder.finish())
   }
   fn consume(chunk : Bytes) -> Unit {
     if counter is Some(stats) {
       stats.add_wire(chunk)
     }
-    decoder.feed_each(chunk, report)
+    consume_wire(chunk)
   }
   if input == "--demo" {
     consume(b"\xc0a\xdb")
@@ -129,7 +140,7 @@ fn inspect(
       return
     }
   }
-  if decoder.finish() is Some(event) {
+  if finish_stream() is Some(event) {
     report(event)
   }
   if counter is Some(stats) {
